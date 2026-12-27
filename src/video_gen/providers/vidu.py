@@ -3,7 +3,7 @@
 from __future__ import annotations
 import os
 import httpx
-from . import BaseProvider, VideoResult
+from . import BaseProvider, VideoResult, status_check_failed
 
 API_BASE = "https://api.vidu.com"
 
@@ -88,12 +88,16 @@ class ViduProvider(BaseProvider):
                 headers={"Authorization": f"Token {self.api_key}"},
                 timeout=30.0,
             )
+            if resp.status_code != 200:
+                return status_check_failed("Vidu", task_id, resp)
             try:
                 data = resp.json()
             except Exception:
                 return VideoResult(task_id=task_id, status="failed", error=f"HTTP {resp.status_code}")
 
             state = data.get("state", "")
+            if not state:
+                return status_check_failed("Vidu", task_id, resp)
 
             if state == "success":
                 creations = data.get("creations", [])

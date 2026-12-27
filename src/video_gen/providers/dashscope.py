@@ -3,7 +3,7 @@
 from __future__ import annotations
 import os
 import httpx
-from . import BaseProvider, VideoResult
+from . import BaseProvider, VideoResult, status_check_failed
 
 API_BASE = "https://dashscope.aliyuncs.com/api/v1"
 
@@ -99,6 +99,8 @@ class DashScopeProvider(BaseProvider):
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 timeout=30.0,
             )
+            if resp.status_code != 200:
+                return status_check_failed("DashScope", task_id, resp)
             try:
                 data = resp.json()
             except Exception:
@@ -106,11 +108,13 @@ class DashScopeProvider(BaseProvider):
 
             output = data.get("output", {})
             task_status = output.get("task_status", "")
+            if not task_status:
+                return status_check_failed("DashScope", task_id, resp)
 
             if task_status == "SUCCEEDED":
                 video_url = output.get("video_url", "")
                 return VideoResult(task_id=task_id, status="success", video_url=video_url)
-            elif task_status in ("FAILED", "UNKNOWN"):
+            elif task_status in ("FAILED", "CANCELED", "UNKNOWN"):
                 msg = output.get("message", "Video generation failed")
                 return VideoResult(task_id=task_id, status="failed", error=msg)
             else:

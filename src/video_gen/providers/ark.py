@@ -104,6 +104,10 @@ class ArkVideoProvider(BaseProvider):
         return MODELS
 
     @property
+    def supports_image(self) -> bool:
+        return True
+
+    @property
     def default_model(self) -> str:
         return self.model
 

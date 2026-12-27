@@ -3,7 +3,7 @@
 from __future__ import annotations
 import os
 import httpx
-from . import BaseProvider, VideoResult
+from . import BaseProvider, VideoResult, status_check_failed
 
 API_BASE = "https://api.siliconflow.com/v1"
 
@@ -96,12 +96,16 @@ class SiliconFlowProvider(BaseProvider):
                 json={"requestId": task_id},
                 timeout=30.0,
             )
+            if resp.status_code != 200:
+                return status_check_failed("SiliconFlow", task_id, resp)
             try:
                 data = resp.json()
             except Exception:
                 return VideoResult(task_id=task_id, status="failed", error=f"HTTP {resp.status_code}")
 
             status = data.get("status", "")
+            if not status:
+                return status_check_failed("SiliconFlow", task_id, resp)
 
             if status == "Succeed":
                 results = data.get("results", {})

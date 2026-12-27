@@ -3,7 +3,7 @@
 from __future__ import annotations
 import os
 import httpx
-from . import BaseProvider, VideoResult
+from . import BaseProvider, VideoResult, status_check_failed
 
 
 class MiniMaxProvider(BaseProvider):
@@ -75,6 +75,25 @@ class MiniMaxProvider(BaseProvider):
             task_id = data.get("task_id", "")
             return VideoResult(task_id=task_id, status="processing")
 
+    async def _download_url(self, client: httpx.AsyncClient, file_id: str) -> str | None:
+        """Exchange a file_id for its download URL.
+
+        files/retrieve needs the API key and returns JSON metadata, not the video.
+        """
+        resp = await client.get(
+            f"{self.api_host}/v1/files/retrieve",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            params={"file_id": file_id},
+            timeout=30.0,
+        )
+        if resp.status_code != 200:
+            return None
+        try:
+            file_info = resp.json().get("file") or {}
+        except ValueError:
+            return None
+        return file_info.get("download_url")
+
     async def query(self, task_id: str) -> VideoResult:
         async with httpx.AsyncClient() as client:
             resp = await client.get(
@@ -83,6 +102,8 @@ class MiniMaxProvider(BaseProvider):
                 params={"task_id": task_id},
                 timeout=30.0,
             )
+            if resp.status_code != 200:
+                return status_check_failed("MiniMax", task_id, resp)
             try:
                 data = resp.json()
             except Exception:
@@ -94,14 +115,26 @@ class MiniMaxProvider(BaseProvider):
                 return VideoResult(task_id=task_id, status="failed", error=f"MiniMax API error: {msg}")
 
             status = data.get("status", "")
+            if not status:
+                return status_check_failed("MiniMax", task_id, resp)
 
             if status == "Success":
-                file_id = data.get("file_id", "")
-                url = f"{self.api_host}/v1/files/retrieve?file_id={file_id}" if file_id else None
                 # Hailuo returns download_url directly in some API versions
-                url = data.get("download_url") or url
+                url = data.get("download_url")
+                if not url:
+                    file_id = data.get("file_id", "")
+                    url = await self._download_url(client, file_id)
+                    if not url:
+                        return VideoResult(
+                            task_id=task_id,
+                            status="failed",
+                            error=(
+                                f"MiniMax generated the video but its download URL could not be retrieved (file_id: {file_id}). "
+                                "Check the task again before generating a new video."
+                            ),
+                        )
                 return VideoResult(task_id=task_id, status="success", video_url=url)
-            elif status in ("Failed", "Timeout"):
+            elif status in ("Fail", "Failed", "Timeout"):
                 return VideoResult(task_id=task_id, status="failed", error=f"Video generation {status}")
             else:
                 return VideoResult(task_id=task_id, status="processing")

@@ -437,6 +437,12 @@ async def handle_call_tool(
         image_url = arguments.get("image_url")
         model = arguments.get("model")
 
+        if image_url and not provider.supports_image:
+            return [types.TextContent(
+                type="text",
+                text=f"Failed: {provider_name} does not support reference images (image_url) in this server. Nothing was submitted. Use ark or veo, or remove image_url for text-to-video.",
+            )]
+
         result = await provider.generate(prompt, duration=duration, aspect_ratio=aspect_ratio, image_url=image_url, model=model)
 
         if result.status == "failed":

@@ -90,6 +90,10 @@ class VeoProvider(BaseProvider):
         return MODELS
 
     @property
+    def supports_image(self) -> bool:
+        return True
+
+    @property
     def default_model(self) -> str:
         return DEFAULT_MODEL
 
@@ -170,8 +174,15 @@ class VeoProvider(BaseProvider):
         # img2vid: add reference image
         if image_url:
             image_data = await self._load_image(image_url)
-            if image_data:
-                instance["image"] = image_data
+            if not image_data:
+                return VideoResult(
+                    task_id="", status="failed",
+                    error=(
+                        f"Could not load reference image: {image_url}. Nothing was submitted. "
+                        "Use an existing local file, a gs:// URI, or a public HTTP(S) image URL, up to 20 MiB."
+                    ),
+                )
+            instance["image"] = image_data
 
         body = {
             "instances": [instance],

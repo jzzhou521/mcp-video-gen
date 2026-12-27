@@ -18,7 +18,7 @@ Multi-provider MCP server for AI video, speech, music, and transcription. 7 vide
 - **Veo dual auth**: API key preferred (`?key=`), ADC fallback. Env vars read at call time, not import time.
 - **Optional deps**: `google-auth` is in `[project.optional-dependencies]` under `gcp` extra. Import wrapped in `try/except ImportError`.
 - **Local file detection**: `query_video_status` checks if `video_url` starts with `/` to skip HTTP download (Veo base64 mode saves locally in `query()`)
-- **img2vid**: `BaseProvider.generate()` accepts optional `image_url` param. Only VeoProvider uses it; others ignore.
+- **img2vid**: `BaseProvider.generate()` accepts optional `image_url` param. Providers that use it (Ark, Veo) return `supports_image = True`; `server.py` refuses `image_url` for the rest. Never drop a reference image silently: the user would pay for a video they didn't ask for.
 - **Veo reference image boundary**: local files, `gs://` URIs, and public HTTP(S) URLs are accepted. Reject localhost, `.local`, and private/loopback IP-literal URLs; verify TLS; cap local/remote images at 20 MiB.
 - **Lyria is synchronous**: Uses `:predict` (not `predictLongRunning`), returns audio inline. Response field is `bytesBase64Encoded` (same as Imagen).
 - **Google TTS requires ADC**: Cloud TTS endpoint rejects Vertex AI API keys. Only registered when `google.auth.default()` succeeds.
@@ -44,6 +44,8 @@ Audio providers:
 - **Lyria recitation check**: Too-specific music style prompts may trigger copyright protection. Use abstract descriptions.
 - **Cloud TTS auth split**: Vertex AI endpoints accept API keys; standalone Cloud APIs (TTS, STT v2) do NOT
 - **SiliconFlow URL expiry**: Download URLs expire in 10 minutes, auto-download is critical
+- **Status checks must terminate**: return `status_check_failed(...)` for an HTTP error or missing status in `query()`. Falling through to `processing` makes clients poll forever.
+- **MiniMax video download**: `query` returns a `file_id`; `/v1/files/retrieve` (needs the API key) returns JSON with `file.download_url`. The failure status is `Fail`.
 - **MiniMax lyrics required**: Music API requires `lyrics` field — defaults to `"[Instrumental]"` if not provided
 
 ## Development
