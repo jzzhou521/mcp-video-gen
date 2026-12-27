@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 import ipaddress
 from pathlib import Path
-from datetime import datetime
 import os
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
-from . import BaseProvider, VideoResult
+from . import BaseProvider, VideoResult, fit_duration
+from ..files import output_path
 
 # Supported models
 MODELS = {
@@ -141,6 +141,17 @@ class VeoProvider(BaseProvider):
             pass
         return None
 
+    def download_source(self, video_url: str) -> tuple[str, dict[str, str]]:
+        """Fetch gs:// output through the Cloud Storage API.
+
+        Needs ADC even when Vertex AI uses an API key: buckets are private.
+        """
+        if not video_url.startswith("gs://"):
+            return video_url, {}
+        bucket, _, name = video_url.removeprefix("gs://").partition("/")
+        url = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{quote(name, safe='')}?alt=media"
+        return url, {"Authorization": f"Bearer {_get_access_token()}"}
+
     def _base_url(self, model: str) -> str:
         return (
             f"https://{self.region}-aiplatform.googleapis.com/v1/"
@@ -159,9 +170,11 @@ class VeoProvider(BaseProvider):
         model = model or DEFAULT_MODEL
         url = f"{self._base_url(model)}:predictLongRunning"
 
+        supported = (5, 6, 7, 8) if model.startswith("veo-2") else (4, 6, 8)
+        duration, note = fit_duration(model, duration, supported)
         parameters: dict = {
             "sampleCount": 1,
-            "durationSeconds": min(max(duration, 5), 8),
+            "durationSeconds": duration,
             "aspectRatio": aspect_ratio,
             "enhancePrompt": True,
             "personGeneration": "allow_adult",
@@ -218,7 +231,7 @@ class VeoProvider(BaseProvider):
             if not operation_name:
                 return VideoResult(task_id="", status="failed", error="No operation name returned")
 
-            return VideoResult(task_id=operation_name, status="processing")
+            return VideoResult(task_id=operation_name, status="processing", note=note)
 
     async def query(self, task_id: str) -> VideoResult:
         # task_id is the full operation name:
@@ -281,10 +294,7 @@ class VeoProvider(BaseProvider):
             if "bytesBase64Encoded" in video:
                 video_bytes = base64.b64decode(video["bytesBase64Encoded"])
                 output_dir = os.getenv("VIDEO_OUTPUT_DIR", os.path.join(os.getcwd(), "output"))
-                out = Path(output_dir)
-                out.mkdir(parents=True, exist_ok=True)
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                filepath = out / f"veo_{timestamp}.mp4"
+                filepath = output_path(output_dir, "veo", "mp4")
                 filepath.write_bytes(video_bytes)
                 return VideoResult(task_id=task_id, status="success", video_url=str(filepath))
 

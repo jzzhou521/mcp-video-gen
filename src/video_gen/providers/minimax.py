@@ -3,7 +3,7 @@
 from __future__ import annotations
 import os
 import httpx
-from . import BaseProvider, VideoResult, status_check_failed
+from . import BaseProvider, VideoResult, fit_duration, status_check_failed
 
 
 class MiniMaxProvider(BaseProvider):
@@ -47,9 +47,18 @@ class MiniMaxProvider(BaseProvider):
     ) -> VideoResult:
         model = model or self._default_video_model
 
+        if aspect_ratio != "16:9":
+            return VideoResult(
+                task_id="",
+                status="failed",
+                error=f"MiniMax text-to-video only produces 16:9, not {aspect_ratio}. Nothing was submitted.",
+            )
+        duration, note = fit_duration("MiniMax", duration, (6, 10))
+
         body = {
             "model": model,
             "prompt": prompt,
+            "duration": duration,
         }
 
         async with httpx.AsyncClient() as client:
@@ -73,7 +82,7 @@ class MiniMaxProvider(BaseProvider):
                 return VideoResult(task_id="", status="failed", error=f"MiniMax API error: {msg}")
 
             task_id = data.get("task_id", "")
-            return VideoResult(task_id=task_id, status="processing")
+            return VideoResult(task_id=task_id, status="processing", note=note)
 
     async def _download_url(self, client: httpx.AsyncClient, file_id: str) -> str | None:
         """Exchange a file_id for its download URL.

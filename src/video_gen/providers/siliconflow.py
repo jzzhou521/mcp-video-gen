@@ -48,10 +48,17 @@ class SiliconFlowProvider(BaseProvider):
     ) -> VideoResult:
         model = model or self._default_model
 
+        if duration != 5:
+            return VideoResult(
+                task_id="",
+                status="failed",
+                error=f"SiliconFlow videos are always 5 seconds, not {duration}. Nothing was submitted.",
+            )
+
         size_map = {
             "16:9": "1280x720",
             "9:16": "720x1280",
-            "1:1": "720x720",
+            "1:1": "960x960",
         }
         image_size = size_map.get(aspect_ratio, "1280x720")
 

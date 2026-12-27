@@ -12,6 +12,7 @@ class VideoResult:
     status: str  # "processing", "success", "failed"
     video_url: str | None = None
     error: str | None = None
+    note: str | None = None  # something the user should know about an accepted request
 
 
 def _error_detail(resp: httpx.Response) -> str:
@@ -47,6 +48,15 @@ def status_check_failed(label: str, task_id: str, resp: httpx.Response) -> Video
     )
 
 
+def fit_duration(label: str, requested: int, supported: tuple[int, ...]) -> tuple[int, str | None]:
+    """Round up to a duration the model supports, with a note if that changed it."""
+    duration = min((s for s in supported if s >= requested), default=max(supported))
+    if duration == requested:
+        return duration, None
+    options = ", ".join(str(s) for s in supported)
+    return duration, f"This video will be {duration}s, not {requested}s: {label} supports {options} seconds."
+
+
 class BaseProvider(ABC):
     """Base class for video generation providers."""
 
@@ -79,6 +89,10 @@ class BaseProvider(ABC):
     def supports_image(self) -> bool:
         """Whether generate() uses image_url. Override in image-to-video providers."""
         return False
+
+    def download_source(self, video_url: str) -> tuple[str, dict[str, str]]:
+        """URL and headers to fetch a finished video with. Override if it needs auth."""
+        return video_url, {}
 
     @abstractmethod
     async def generate(

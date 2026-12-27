@@ -1,8 +1,6 @@
 from __future__ import annotations
 import asyncio
 import os
-from datetime import datetime
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -11,6 +9,7 @@ import mcp.types as types
 from mcp.server import NotificationOptions, Server
 import mcp.server.stdio
 
+from .files import output_path
 from .providers import (
     register_provider,
     get_provider,
@@ -170,7 +169,9 @@ def _default_provider_name() -> str | None:
     return None
 
 
-async def _try_download(url: str, output_dir: str, prefix: str, ext: str = "mp4") -> str | None:
+async def _try_download(
+    url: str, output_dir: str, prefix: str, ext: str = "mp4", headers: dict[str, str] | None = None
+) -> str | None:
     """Try to download file to local disk. Returns filepath or None on failure."""
     try:
         parsed = urlsplit(url)
@@ -179,12 +180,9 @@ async def _try_download(url: str, output_dir: str, prefix: str, ext: str = "mp4"
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
     try:
-        out = Path(output_dir)
-        out.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filepath = out / f"{prefix}_{timestamp}.{ext}"
+        filepath = output_path(output_dir, prefix, ext)
         async with httpx.AsyncClient(follow_redirects=True) as client:
-            resp = await client.get(url, timeout=120.0)
+            resp = await client.get(url, headers=headers or {}, timeout=120.0)
             if resp.status_code == 200 and len(resp.content) > 0:
                 filepath.write_bytes(resp.content)
                 return str(filepath)
@@ -195,10 +193,7 @@ async def _try_download(url: str, output_dir: str, prefix: str, ext: str = "mp4"
 
 def _save_audio_bytes(data: bytes, output_dir: str, prefix: str, ext: str = "mp3") -> str:
     """Save raw audio bytes to disk."""
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filepath = out / f"{prefix}_{timestamp}.{ext}"
+    filepath = output_path(output_dir, prefix, ext)
     filepath.write_bytes(data)
     return str(filepath)
 
@@ -227,17 +222,16 @@ async def handle_list_tools() -> list[types.Tool]:
                     },
                     "image_url": {
                         "type": "string",
-                        "description": "Reference image for image-to-video generation (ark/veo). Accepts: local file path, HTTP URL, or gs:// URI. Optional.",
+                        "description": "Reference image for image-to-video generation (ark/veo only). Accepts: local file path, HTTP URL, or gs:// URI (veo only). Optional.",
                     },
                     "duration": {
                         "type": "integer",
-                        "description": "Video duration in seconds (5 or 10). Default: 5",
+                        "description": "Video duration in seconds. Default: 5. Unsupported values are rounded to one the model supports (minimax: 6/10; veo 3: 4/6/8; veo 2: 5-8). siliconflow: 5 only.",
                         "default": 5,
                     },
                     "aspect_ratio": {
                         "type": "string",
-                        "description": "Aspect ratio: 16:9, 9:16, or 1:1. Default: 16:9",
-                        "default": "16:9",
+                        "description": "Aspect ratio: 16:9, 9:16, or 1:1. Default: 16:9, or the image's own ratio for ark image-to-video. minimax: 16:9 only.",
                     },
                     "model": {
                         "type": "string",
@@ -433,7 +427,6 @@ async def handle_call_tool(
             return [types.TextContent(type="text", text=f"Unknown provider: {provider_name}. Available: {available}")]
 
         duration = arguments.get("duration", 5)
-        aspect_ratio = arguments.get("aspect_ratio", "16:9")
         image_url = arguments.get("image_url")
         model = arguments.get("model")
 
@@ -443,14 +436,18 @@ async def handle_call_tool(
                 text=f"Failed: {provider_name} does not support reference images (image_url) in this server. Nothing was submitted. Use ark or veo, or remove image_url for text-to-video.",
             )]
 
-        result = await provider.generate(prompt, duration=duration, aspect_ratio=aspect_ratio, image_url=image_url, model=model)
+        # Only pass a ratio the user asked for, so image-to-video can follow the image.
+        options = {"aspect_ratio": arguments["aspect_ratio"]} if arguments.get("aspect_ratio") else {}
+
+        result = await provider.generate(prompt, duration=duration, image_url=image_url, model=model, **options)
 
         if result.status == "failed":
             return [types.TextContent(type="text", text=f"Failed: {result.error}")]
 
+        note = f"\nNote: {result.note}" if result.note else ""
         return [types.TextContent(
             type="text",
-            text=f"Video generation submitted via **{provider_name}**.\nTask ID: `{result.task_id}`\nUse `query_video_status` with task_id=`{result.task_id}` and provider=`{provider_name}` to check status.",
+            text=f"Video generation submitted via **{provider_name}**.{note}\nTask ID: `{result.task_id}`\nUse `query_video_status` with task_id=`{result.task_id}` and provider=`{provider_name}` to check status.",
         )]
 
     if name == "query_video_status":
@@ -482,9 +479,15 @@ async def handle_call_tool(
             results.append(types.TextContent(type="text", text=f"Video ready!\nURL: {video_url}"))
             if video_url:
                 output_dir = arguments.get("output_directory") or VIDEO_OUTPUT_DIR
-                filepath = await _try_download(video_url, output_dir, provider_name)
+                try:
+                    source, headers = provider.download_source(video_url)
+                    filepath = await _try_download(source, output_dir, provider_name, headers=headers)
+                except Exception:  # no usable credentials
+                    filepath = None
                 if filepath:
                     results.append(types.TextContent(type="text", text=f"Downloaded to: {filepath}"))
+                elif video_url.startswith("gs://"):
+                    results.append(types.TextContent(type="text", text=f"Auto-download failed. Reading the bucket needs a Google sign-in, even with an API key: install --extra gcp and run `gcloud auth application-default login`, then query again. Or run: gcloud storage cp '{video_url}' ."))
                 else:
                     results.append(types.TextContent(type="text", text="Auto-download failed. Use the URL above to download manually."))
 

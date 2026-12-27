@@ -56,12 +56,12 @@
 | 平台 | 模型 | 免费额度 | 画质 | 时长 | 适用场景 |
 |---|---|---|---|---|---|
 | **火山方舟 Seedance** | doubao-seedance-2.0 | 视频生成计费 | 720p+ | 5-10秒 | Ark 迁移、豆包/Seedance 工作流 |
-| **阿里通义万相** Wan 2.6 | wan2.6-t2v | 50秒（90天） | 最高1080P | 5-10秒 | 高质量、中文内容 |
-| **可灵** Kling AI | kling-v2-master | 每天66积分（网页端） | 720p | 5-10秒 | 画质好，每日免费 |
-| **硅基流动** SiliconFlow | Wan2.1-T2V-14B | 注册送$1 | 720p | 不定 | 快速测试 |
-| **生数科技** Vidu | vidu-2.0 | 200积分（促销） | 720p | 4秒 | 短视频 |
-| **MiniMax 海螺** Hailuo 2.3 | Hailuo 2.3 | 付费 | 最高1080P | 6-10秒 | 最高画质 |
-| **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP 赠金 | 720p-4K | 5-8秒 | 生产环境、GCP 用户 |
+| **阿里通义万相** Wan 2.7 | wan2.7-t2v | 50秒（90天） | 720p | 5-10秒 | 高质量、中文内容 |
+| **可灵** Kling AI | kling-v3 | 每天66积分（网页端） | 720p | 5-10秒 | 画质好，每日免费 |
+| **硅基流动** SiliconFlow | Wan2.2-T2V-A14B | 注册送$1 | 720p | 仅5秒 | 快速测试 |
+| **生数科技** Vidu | q2-turbo | 200积分（促销） | 1080p | 4-10秒 | 短视频 |
+| **MiniMax 海螺** Hailuo 2.3 | Hailuo 2.3 | 付费 | 768p，仅16:9 | 6秒或10秒 | 最高画质 |
+| **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP 赠金 | 720p-4K | 4/6/8秒（Veo 2：5-8秒） | 生产环境、GCP 用户 |
 
 #### 平台选择指南
 
@@ -177,10 +177,12 @@ AI 助手会调用 `generate_video`，等待，然后调用 `query_video_status`
 ## 工具说明（共 7 个）
 
 ### 视频
-- **generate_video** — 文生视频或图生视频。参数：`prompt`、`provider`、`duration`（5/10）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo）、`model`（可选模型 ID）
+- **generate_video** — 文生视频或图生视频。参数：`prompt`、`provider`、`duration`（默认 5；会向上取整到模型支持的时长，并在回复中说明）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo）、`model`（可选模型 ID）
 - **query_video_status** — 轮询状态并自动下载。参数：`task_id`、`provider`
 
-Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTTP(S) URL。`localhost`、`.local` 以及私有/回环 IP 字面量 URL 会被拒绝，远程连接会校验 TLS 证书，参考图大小上限为 20 MiB。如果参考图无法加载，则不会提交任务。本服务中不支持图生视频的提供商（Kling、MiniMax、DashScope、SiliconFlow、Vidu）会拒绝 `image_url`，而不是忽略它。
+Ark 图生视频的参考图可以使用小于 30 MB 的本地文件或公开 HTTP(S) URL。除非设置了 `aspect_ratio`，否则视频保持参考图的比例。
+
+Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTTP(S) URL。`localhost`、`.local` 以及私有/回环 IP 字面量 URL 会被拒绝，远程连接会校验 TLS 证书，参考图大小上限为 20 MiB。如果参考图无法加载，则不会提交任务。本服务中不支持图生视频的提供商（Kling、MiniMax、DashScope、SiliconFlow、Vidu）会拒绝 `image_url`，而不是忽略它。同样，MiniMax 会拒绝 16:9 以外的比例，SiliconFlow 会拒绝 5 秒以外的时长。
 
 ### 音频
 - **generate_speech** — 文字转语音。参数：`text`、`provider`（minimax/google-tts）、`voice_id`、`speed`（0.5-2.0）
@@ -213,8 +215,8 @@ Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTT
 | `GCP_PROJECT_ID` | Google Veo | Veo 必填 |
 | `GEMINI_API_KEY` | Google Veo | 推荐（或用 ADC） |
 | `GCP_REGION` | Google Veo | 可选，默认 `us-central1` |
-| `VEO_MODEL` | Google Veo | 可选，默认 `veo-2.0-generate-001` |
-| `VEO_GCS_BUCKET` | Google Veo | 可选，GCS 存储桶 |
+| `VEO_MODEL` | Google Veo | 可选，默认 `veo-3.1-fast-generate-001` |
+| `VEO_GCS_BUCKET` | Google Veo | 可选，GCS 存储桶。自动下载需要 ADC 和 `--extra gcp`，即使使用 API Key |
 | `VIDEO_OUTPUT_DIR` | 输出目录 | 可选，默认 `./output` |
 
 ## 常见问题排查
@@ -240,7 +242,7 @@ Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTT
 
 - **API Key vs ADC**：`GEMINI_API_KEY` 最简单，同一个 key 可以同时用于 mcp-image-gen 和 mcp-video-gen
 - **`--extra gcp` 位置**：必须放在 `run` 后面：`uv --directory /path run --extra gcp video-gen`
-- **省钱建议**：用 `veo-3.0-fast-generate-001`（$0.15/秒）替代默认 Veo 2（$0.50/秒），节省 70% 且输出 1080p
+- **省钱建议**：默认的 `veo-3.1-fast-generate-001`（约 $0.10/秒）成本最低，可通过 `VEO_MODEL` 或 `model` 参数切换
 
 ## 项目结构
 

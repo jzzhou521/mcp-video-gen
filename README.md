@@ -56,12 +56,12 @@ All video providers use an **async pattern**: submit a generation request, get a
 | Provider | Model | Free Tier | Quality | Duration | Best for |
 |---|---|---|---|---|---|
 | **Volcengine Ark Seedance** | doubao-seedance-2.0 | Paid video API | 720p+ | 5-10s | Ark migration, Doubao/Seedance workflows |
-| **DashScope / Wan** (通义万相) | wan2.6-t2v | 50s free (90 days) | Up to 1080P | 5-10s | High quality, Chinese content |
-| **Kling AI** (可灵) | kling-v2-master | 66 credits/day (web only) | 720p | 5-10s | Good quality, daily free credits |
-| **SiliconFlow** (硅基流动) | Wan2.1-T2V-14B | $1 signup bonus | 720p | varies | Quick testing |
-| **Vidu** (生数科技) | vidu-2.0 | 200 promo credits | 720p | 4s | Short clips |
-| **MiniMax Hailuo** (海螺) | Hailuo 2.3 | Paid | Up to 1080P | 6-10s | Highest quality |
-| **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP credits | 720p-4K | 5-8s | Production quality, GCP users |
+| **DashScope / Wan** (通义万相) | wan2.7-t2v | 50s free (90 days) | 720p | 5-10s | High quality, Chinese content |
+| **Kling AI** (可灵) | kling-v3 | 66 credits/day (web only) | 720p | 5-10s | Good quality, daily free credits |
+| **SiliconFlow** (硅基流动) | Wan2.2-T2V-A14B | $1 signup bonus | 720p | 5s only | Quick testing |
+| **Vidu** (生数科技) | q2-turbo | 200 promo credits | 1080p | 4-10s | Short clips |
+| **MiniMax Hailuo** (海螺) | Hailuo 2.3 | Paid | 768p, 16:9 only | 6s or 10s | Highest quality |
+| **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP credits | 720p-4K | 4/6/8s (Veo 2: 5-8s) | Production quality, GCP users |
 
 #### Provider selection guide
 
@@ -177,10 +177,12 @@ The assistant will call `generate_video`, wait, then call `query_video_status` t
 ## Tools (7 total)
 
 ### Video
-- **generate_video** — Text-to-video or image-to-video generation. Params: `prompt`, `provider`, `duration` (5/10), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo), `model` (optional provider model ID).
+- **generate_video** — Text-to-video or image-to-video generation. Params: `prompt`, `provider`, `duration` (default 5; rounded up to a length the model supports, and the reply says so), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo), `model` (optional provider model ID).
 - **query_video_status** — Poll generation status and auto-download. Params: `task_id`, `provider`.
 
-For Veo image-to-video, reference images may be local files, `gs://` URIs, or public HTTP(S) URLs. Localhost, `.local`, and private/loopback IP-literal URLs are rejected, remote TLS certificates are verified, and reference images are limited to 20 MiB. If the image can't be loaded, nothing is submitted. Providers without image-to-video support here (Kling, MiniMax, DashScope, SiliconFlow, Vidu) reject `image_url` instead of ignoring it.
+For Ark image-to-video, reference images may be local files under 30 MB or public HTTP(S) URLs. The video keeps the image's shape unless you set `aspect_ratio`.
+
+For Veo image-to-video, reference images may be local files, `gs://` URIs, or public HTTP(S) URLs. Localhost, `.local`, and private/loopback IP-literal URLs are rejected, remote TLS certificates are verified, and reference images are limited to 20 MiB. If the image can't be loaded, nothing is submitted. Providers without image-to-video support here (Kling, MiniMax, DashScope, SiliconFlow, Vidu) reject `image_url` instead of ignoring it. MiniMax likewise rejects any ratio but 16:9, and SiliconFlow any duration but 5.
 
 ### Audio
 - **generate_speech** — Text-to-speech. Params: `text`, `provider` (minimax/google-tts), `voice_id`, `speed` (0.5-2.0).
@@ -343,7 +345,7 @@ For Veo image-to-video, reference images may be local files, `gs://` URIs, or pu
 | Variable | Default | Description |
 |---|---|---|
 | `VEO_MODEL` | `veo-3.1-fast-generate-001` | Model to use |
-| `VEO_GCS_BUCKET` | — | GCS bucket for output (omit for base64 inline) |
+| `VEO_GCS_BUCKET` | — | GCS bucket for output (omit for base64 inline). Auto-download from it needs ADC and `--extra gcp`, even with an API key |
 | `GCP_REGION` | `us-central1` | Vertex AI region |
 | `GEMINI_API_KEY` | — | GCP API key (shared with mcp-image-gen) |
 
@@ -406,7 +408,8 @@ For Veo image-to-video, reference images may be local files, `gs://` URIs, or pu
 |---|---|
 | `Auto-download failed` | Video URL may have expired. SiliconFlow URLs expire in 10 min. |
 | Video file is 0 bytes | Provider returned empty response. Retry generation. |
-| SSL verification errors | Server disables SSL verify for downloads (some providers use self-signed certs) |
+| SSL verification errors | Certificates are always verified. Download manually from the URL in the reply, or fix the CA certificates on your machine. |
+| `gs://` video not downloaded | Run `gcloud auth application-default login` with `--extra gcp` installed, or `gcloud storage cp` the link. |
 
 ## Project Structure
 
@@ -414,6 +417,7 @@ For Veo image-to-video, reference images may be local files, `gs://` URIs, or pu
 src/video_gen/
 ├── __init__.py
 ├── server.py              # MCP server + tool handlers
+├── files.py               # Unique output file names
 ├── providers/
 │   ├── __init__.py        # BaseProvider abstract class + registry
 │   ├── dashscope.py       # 阿里 通义万相 Wan 2.6

@@ -48,12 +48,15 @@ class DashScopeProvider(BaseProvider):
     ) -> VideoResult:
         model = model or self._default_model
 
-        size_map = {
-            "16:9": "1280*720",
-            "9:16": "720*1280",
-            "1:1": "720*720",
-        }
-        size = size_map.get(aspect_ratio, "1280*720")
+        if model.startswith(("wan2.1", "wan2.2", "wan2.5", "wan2.6", "wanx")):
+            size_map = {
+                "16:9": "1280*720",
+                "9:16": "720*1280",
+                "1:1": "960*960",
+            }
+            frame = {"size": size_map.get(aspect_ratio, "1280*720")}
+        else:  # Wan 2.7 replaced size with ratio and resolution
+            frame = {"ratio": aspect_ratio, "resolution": "720P"}
 
         body = {
             "model": model,
@@ -61,7 +64,7 @@ class DashScopeProvider(BaseProvider):
                 "prompt": prompt,
             },
             "parameters": {
-                "size": size,
+                **frame,
                 "duration": duration,
                 "prompt_extend": True,
             },

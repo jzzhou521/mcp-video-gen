@@ -46,6 +46,12 @@ Audio providers:
 - **SiliconFlow URL expiry**: Download URLs expire in 10 minutes, auto-download is critical
 - **Status checks must terminate**: return `status_check_failed(...)` for an HTTP error or missing status in `query()`. Falling through to `processing` makes clients poll forever.
 - **MiniMax video download**: `query` returns a `file_id`; `/v1/files/retrieve` (needs the API key) returns JSON with `file.download_url`. The failure status is `Fail`.
+- **Never ignore a requested setting**: send it, adjust it and say so (`fit_duration` + `VideoResult.note`), or refuse before submitting. MiniMax has no ratio parameter; SiliconFlow has no duration parameter.
+- **Ark settings are body fields** (`ratio`, `resolution`, `duration`), not `--flags` in the prompt. Omit `ratio` for image-to-video unless requested, so the image's shape is kept.
+- **DashScope sizing differs by model**: Wan 2.1-2.6 take `size`; Wan 2.7 takes `ratio` + `resolution` (and defaults to 1080P if omitted, which costs more).
+- **Veo durations**: Veo 3.x accepts only 4, 6 or 8 seconds; Veo 2 accepts 5-8.
+- **Veo `gs://` output needs ADC**: `download_source()` uses OAuth even when Vertex AI uses an API key.
+- **Output names**: use `files.output_path()`; second-resolution timestamps collide.
 - **MiniMax lyrics required**: Music API requires `lyrics` field — defaults to `"[Instrumental]"` if not provided
 
 ## Development

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import mimetypes
 import os
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -11,6 +14,7 @@ from . import BaseProvider, VideoResult
 
 DEFAULT_API_BASE = "https://ark.cn-beijing.volces.com/api/v3"
 DEFAULT_MODEL = "doubao-seedance-2-0-fast-260128"
+MAX_LOCAL_IMAGE_BYTES = 30 * 1024 * 1024
 MODELS = {
     "doubao-seedance-2-0-fast-260128": {
         "name": "Seedance 2.0 Fast",
@@ -80,6 +84,22 @@ def _video_url(value: Any) -> str | None:
     return None
 
 
+def _image_reference(image_url: str) -> str | None:
+    """Return a reference Ark can read, inlining local images as data URLs."""
+    if image_url.startswith(("http://", "https://", "data:image/", "asset://")):
+        return image_url
+    mime, _ = mimetypes.guess_type(image_url, strict=False)
+    if not mime or not mime.startswith("image/"):
+        return None
+    try:
+        path = Path(image_url)
+        if path.stat().st_size >= MAX_LOCAL_IMAGE_BYTES:
+            return None
+        return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+    except OSError:
+        return None
+
+
 class ArkVideoProvider(BaseProvider):
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -111,32 +131,43 @@ class ArkVideoProvider(BaseProvider):
     def default_model(self) -> str:
         return self.model
 
-    def _prompt_text(self, prompt: str, duration: int) -> str:
-        duration = max(1, min(int(duration or 5), 10))
-        return f"{prompt.strip()} --resolution {self.resolution} --duration {duration}"
-
     async def generate(
         self,
         prompt: str,
         duration: int = 5,
-        aspect_ratio: str = "16:9",
+        aspect_ratio: str | None = None,
         image_url: str | None = None,
         model: str | None = None,
     ) -> VideoResult:
         content: list[dict[str, Any]] = [
-            {"type": "text", "text": self._prompt_text(prompt, duration)}
+            {"type": "text", "text": prompt.strip()}
         ]
         if image_url:
+            reference = _image_reference(image_url)
+            if not reference:
+                return VideoResult(
+                    task_id="",
+                    status="failed",
+                    error=(
+                        f"Could not use reference image: {image_url}. Nothing was submitted. "
+                        "Use a local image file under 30 MB or a public HTTP(S) image URL."
+                    ),
+                )
             content.append({
                 "type": "image_url",
-                "image_url": {"url": image_url},
+                "image_url": {"url": reference},
                 "role": "first_frame",
             })
 
         body = {
             "model": model or self.model,
             "content": content,
+            "resolution": self.resolution,
+            "duration": duration,
         }
+        # With an image and no requested ratio, let Ark keep the image's own shape.
+        if aspect_ratio or not image_url:
+            body["ratio"] = aspect_ratio or "16:9"
 
         async with httpx.AsyncClient() as client:
             resp = await client.post(
